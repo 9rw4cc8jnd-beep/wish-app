@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Wish</title>
+  <!-- Підключаємо SDK Telegram Web App -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #050508;
+      color: #fff;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      display: block;
+    }
+    #code-overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 28px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 1s ease;
+    }
+    #code-overlay.show { opacity: 1; }
+    .window {
+      background: rgba(15, 17, 26, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 18px;
+      backdrop-filter: blur(10px);
+      max-width: 420px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .title {
+      font-size: 12px;
+      color: #8892b0;
+      margin-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: 8px;
+    }
+    pre {
+      font-size: 14px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      color: #a8ff78;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="code-overlay">
+    <div class="window">
+      <div class="title">wish.ts</div>
+      <pre id="typed"></pre>
+    </div>
+  </div>
+
+  <script>
+    // Розгортаємо Mini App на весь екран у Telegram
+    if (window.Telegram && window.Telegram.WebApp) {
+      window.Telegram.WebApp.ready();
+      window.Telegram.WebApp.expand();
+    }
+
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Генерація цільових точок для фігур
+    function getPointsForText(text, size = 64) {
+      const off = document.createElement('canvas');
+      off.width = W; off.height = H;
+      const octx = off.getContext('2d');
+      octx.fillStyle = '#fff';
+      octx.font = `bold ${size}px sans-serif`;
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      octx.fillText(text, W / 2, H / 2);
+      const data = octx.getImageData(0, 0, W, H).data;
+      const pts = [];
+      const step = 6;
+      for (let y = 0; y < H; y += step) {
+        for (let x = 0; x < W; x += step) {
+          if (data[(y * W + x) * 4 + 3] > 128) pts.push({ x, y });
+        }
+      }
+      return pts;
+    }
+
+    function getHeartPoints(count = 450) {
+      const pts = [];
+      const scale = Math.min(W, H) / 38;
+      for (let i = 0; i < count; i++) {
+        const t = (Math.PI * 2 * i) / count;
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        pts.push({ x: W / 2 + x * scale, y: H / 2 + y * scale });
+      }
+      return pts;
+    }
+
+    function getTreePoints(count = 450) {
+      const pts = [];
+      const treeH = Math.min(H * 0.55, 380);
+      const baseY = H / 2 + treeH / 2;
+      for (let i = 0; i < count; i++) {
+        const p = i / count;
+        const y = baseY - p * treeH;
+        const maxR = (1 - p) * (treeH * 0.45);
+        const angle = p * 26;
+        pts.push({ x: W / 2 + Math.cos(angle) * maxR, y });
+      }
+      return pts;
+    }
+
+    // Частинки
+    const COUNT = 550;
+    const particles = Array.from({ length: COUNT }, () => ({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      tx: W / 2,
+      ty: H / 2,
+      color: '#ffffff'
+    }));
+
+    function setTarget(pts, color) {
+      particles.forEach((p, i) => {
+        const target = pts[i % pts.length];
+        p.tx = target.x;
+        p.ty = target.y;
+        p.color = color;
+      });
+    }
+
+    // Анімаційний цикл
+    function animate() {
+      ctx.fillStyle = 'rgba(5, 5, 8, 0.25)';
+      ctx.fillRect(0, 0, W, H);
+      for (const p of particles) {
+        p.x += (p.tx - p.x) * 0.08;
+        p.y += (p.ty - p.y) * 0.08;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      requestAnimationFrame(animate);
+    }
+    animate();
+
+    // Сценарій переходів
+    const steps = [
+      () => setTarget(getPointsForText('2027', Math.min(W * 0.22, 110)), '#7f5af0'),
+      () => setTarget(getHeartPoints(COUNT), '#ff4d6d'),
+      () => setTarget(getTreePoints(COUNT), '#2cb67d'),
+      () => showCode()
+    ];
+
+    let step = 0;
+    steps[0]();
+    const timer = setInterval(() => {
+      step++;
+      if (step < steps.length) {
+        steps[step]();
+      } else {
+        clearInterval(timer);
+      }
+    }, 3200);
+
+    // Друкування коду в кінці
+    const wishCode = `const year = 2027;
+
+export function wish() {
+  return {
+    mood: "happy",
+    luck: Infinity,
+    bugs: 0,
+    message: "З Новим роком!"
+  };
+}`;
+
+    function showCode() {
+      document.getElementById('code-overlay').classList.add('show');
+      const el = document.getElementById('typed');
+      let i = 0;
+      const t = setInterval(() => {
+        el.textContent += wishCode[i++];
+        if (i >= wishCode.length) clearInterval(t);
+      }, 40);
+    }
+  </script>
+</body>
+</html>
